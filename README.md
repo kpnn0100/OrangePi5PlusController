@@ -87,6 +87,22 @@ APK updates the installed app (a new key would need an uninstall).
 
 The server starts with the Pi's desktop session (auto-login) and restarts itself if it stops.
 
+### A battery (INA219)
+
+An INA219 board in the battery's positive lead turns the pack into a normal Linux battery - the
+desktop's battery icon, `upower` and the Monitor (web, app, `stats`) show its percentage, power
+and time left. Wire battery+ → VIN+, VIN− → the load, battery− → GND, VCC → **3.3 V** (pin 1),
+SDA → pin 3, SCL → pin 5, then:
+
+```bash
+./install.sh --battery --capacity 1300        # driver + overlay; reboot once
+./install.sh --battery --capacity 3000        # another pack later: applies at once
+./install.sh --battery --check                # what is set up, and the reading
+```
+
+`--cells N` (default 4), `--reverse on` (discharging reads as charging), `--shunt UOHM` (default
+0.1 ohm) and `--addr 0xNN` cover other packs and boards. Run it again after a kernel update.
+
 ## Using it
 
 **App** - open Arstro Remote, tap *Scan*, pick `Arstro-<hostname>` (new phones can pair during the

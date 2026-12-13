@@ -12,6 +12,9 @@ COMPATIBLE = ["rockchip,rk3588-orangepi-5-plus"]
 GPIO_CHIP_LABEL = "gpio{bank}"
 ENABLE_HINT = ("Add the overlay (for example i2c2-m0, uart3-m1, spi0-m2-cs0-spidev, pwm14-m2) to "
                "'overlays=' in /boot/orangepiEnv.txt and reboot.")
+# Battery monitor (BAT-01): `install.sh --battery` puts an INA219 on this I2C controller
+# (device-tree labels of the controller and its pin group) - header pins 3 (SDA) and 5 (SCL).
+BATTERY_I2C = {"bus": "i2c2", "pinctrl": "i2c2m0_xfer", "pins": "pins 3 SDA / 5 SCL"}
 
 
 def _g(bank, group, n):

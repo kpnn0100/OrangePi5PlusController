@@ -66,6 +66,7 @@
   }
  },
  "fan_percent": 0,
+ "battery": {"name": "BAT0", "model": "INA219 battery", "percent": 66, "status": "discharging", "voltage": 15.6, "current": -0.25, "power": 3.9, "time_to_empty": 4800, "time_to_full": null, "capacity_mah": 1300, "external_power": false},
  "disks": [
   {
    "mount": "/",

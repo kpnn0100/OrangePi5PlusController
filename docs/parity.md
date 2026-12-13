@@ -9,6 +9,7 @@ and all three are updated live by the same state events (ARC-03).
 | Feature | Req | GUI (app) | CLI | Web |
 |---|---|---|---|---|
 | Live system stats | STAT-01/02 | Dashboard | `stats`, `stats --watch` | Monitor |
+| Battery: percentage, state, power, time left | STAT-03 (BAT-01..04) | Dashboard › Battery gauge | `stats` (Battery line), `stats --watch` | Monitor › Battery |
 | Wi-Fi status, scan, connect (saved/new/hidden) | WIFI-01..03 | Wi-Fi tab | `wifi status / scan / saved / connect SSID [--ask] [--hidden]` | Wi-Fi |
 | Wi-Fi disconnect, forget, radio | WIFI-04..06 | Wi-Fi tab | `wifi disconnect / forget NAME / radio on\|off` | Wi-Fi |
 | The machine's own hotspot: start (name, password, band), stop, who joined, its web address | WIFI-08 | Wi-Fi tab › Hotspot (Start - asks first when the machine is on a network; Settings; Join on this phone; Open web UI) | `wifi hotspot`, `wifi hotspot on [--ssid S] [--password P \| --ask] [--band 2.4\|5] [--yes]`, `wifi hotspot off` | Connection › Wi-Fi › Hotspot |

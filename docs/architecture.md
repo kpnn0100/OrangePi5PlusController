@@ -243,7 +243,8 @@ The app gets the web addresses and the password over Bluetooth (`web.info`), pro
 
 | Path | |
 |---|---|
-| `install.sh`, `server/install.sh` | the one installer and the only setup script (SET-08): slots, modules, password, packages, permissions, Bluetooth, hotspot DNS, HDMI RX, GPU encoder, auto-login, boot, app download; its parts in `server/scripts/` refuse to run alone; `--backup` → `server/scripts/install_backup.sh` |
+| `install.sh`, `server/install.sh` | the one installer and the only setup script (SET-08): slots, modules, password, packages, permissions, Bluetooth, hotspot DNS, HDMI RX, GPU encoder, auto-login, boot, app download; its parts in `server/scripts/` refuse to run alone; `--backup` → `server/scripts/install_backup.sh`; `--battery` → `server/scripts/setup_battery.sh` |
+| `server/drivers/ina219_battery/` | kernel driver: an INA219 as a Linux battery (`BAT0` + `AC0` in `/sys/class/power_supply`, BAT-01/02), built on the machine by `install.sh --battery` |
 | `server/arstro_backup/` | the backup terminal (ADM-09/10): its own small server, installed frozen next to the slots |
 | `server/arstro_remote/` | the daemon + CLI (`python3 -m arstro_remote`) |
 | `server/arstro_remote/modules.py`, `system.py`, `files.py`, `netconf.py` | module table, System/Logs, Files, Connection services |

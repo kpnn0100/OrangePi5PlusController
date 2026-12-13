@@ -79,7 +79,7 @@ Other events: `stats` `{data}` (after `stats.subscribe`), `term.exit` `{term, co
 | `hello` | `app, version, device?, client_id?` | see above |
 | `ping` | `t?` | `{t, echo}` |
 | `state.get` | `topics?` | `{topic: data}` |
-| `stats.get` | | system snapshot (STAT-01) |
+| `stats.get` | | system snapshot (STAT-01); `battery`: `null` or `{name, model, percent, status (discharging\|charging\|full\|not_charging\|unknown), voltage V, current A (negative = discharging), power W, time_to_empty s, time_to_full s, capacity_mah, external_power}` (STAT-03) |
 | `stats.subscribe` / `stats.unsubscribe` | `interval_ms` (500..60000) | `stats` events |
 | `wifi.status` / `wifi.scan` / `wifi.saved` | `rescan?` (scan) | status / `{networks}` |
 | `wifi.connect` | `ssid, password?, hidden?` | `{message}` |

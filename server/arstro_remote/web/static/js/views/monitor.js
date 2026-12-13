@@ -1,4 +1,4 @@
-// Monitor (STAT-01/02): live system stats while the view is open.
+// Monitor (STAT-01/02/03): live system stats while the view is open.
 
 import { h, clear, icon, conn, fmtBytes, fmtUptime, signalBars } from "../core.js";
 
@@ -22,7 +22,22 @@ export default {
       const freq = (cpu.freq_mhz || []).map((f) => (f / 1000).toFixed(1)).join(" / ");
       const hottest = Object.entries(temps).sort((a, b) => b[1] - a[1]);
 
+      const bat = s.battery;
+      const batWords = { discharging: "on battery", charging: "charging", full: "full", not_charging: "plugged in, idle", unknown: "status unknown" };
+      const batLeft = bat && (bat.time_to_empty ? `${fmtUptime(bat.time_to_empty)} left` : bat.time_to_full ? `full in ${fmtUptime(bat.time_to_full)}` : "");
       clear(body,
+        bat ? h("div.card", { "data-test": "battery" },
+          h("div.card-title", null, icon("battery"), "Battery"),
+          h("div.big", null, bat.percent ?? "–", h("small", null, "%")),
+          h("div", { style: { margin: "14px 0 10px" } },
+            h("div.bar", { class: bat.percent <= 10 ? "err" : bat.percent <= 25 ? "warn" : bat.status === "charging" || bat.status === "full" ? "ok" : "" },
+              h("i", { style: { width: Math.min(100, bat.percent || 0) + "%" } }))),
+          h("div.muted", { style: { fontSize: "12.5px" } },
+            [batWords[bat.status] || bat.status,
+             bat.power != null ? `${bat.power.toFixed(1)} W` : "",
+             bat.voltage != null ? `${bat.voltage.toFixed(2)} V` : "",
+             bat.current != null ? `${Math.abs(bat.current).toFixed(2)} A` : "",
+             batLeft].filter(Boolean).join(" · "))) : null,
         h("div.card", null,
           h("div.card-title", null, icon("cpu"), "CPU"),
           h("div.big", null, Math.round(cpu.percent || 0), h("small", null, "%")),

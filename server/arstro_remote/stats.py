@@ -93,6 +93,63 @@ def _fan():
     return None
 
 
+def battery(root="/sys/class/power_supply"):
+    """The machine's own battery from the standard power_supply class (STAT-03), or None.
+
+    Any Linux battery counts (a laptop's BAT0, the INA219 driver of BAT-01, ...); batteries
+    of peripherals (scope Device: mice, phones) do not. Current is signed: negative while
+    discharging, as the kernel reports it.
+    """
+    for d in sorted(glob.glob(root + "/*")):
+        if _read(d + "/type") != "Battery" or _read(d + "/scope", "System") == "Device":
+            continue
+        if _read(d + "/present", "1") == "0":
+            continue
+
+        def num(name, scale):
+            v = _read(d + "/" + name)
+            try:
+                return int(v) / scale
+            except (TypeError, ValueError):
+                return None
+
+        volt, amp = num("voltage_now", 1e6), num("current_now", 1e6)
+        power = num("power_now", 1e6)
+        if power is None and volt is not None and amp is not None:
+            power = abs(volt * amp)
+        percent = num("capacity", 1)
+        if percent is None:
+            for kind in ("energy", "charge"):
+                now, full = num(kind + "_now", 1), num(kind + "_full", 1)
+                if now is not None and full:
+                    percent = round(100 * now / full)
+                    break
+        status = (_read(d + "/status") or "Unknown").lower().replace(" ", "_")
+        empty, full_t = num("time_to_empty_now", 1), num("time_to_full_now", 1)
+        energy, full_e = num("energy_now", 1e6), num("energy_full", 1e6)
+        if empty is None and status == "discharging" and energy and power:
+            empty = energy / power * 3600
+        if full_t is None and status == "charging" and energy is not None and full_e and power:
+            full_t = (full_e - energy) / power * 3600
+        cap = num("charge_full_design", 1000)
+        external = any(_read(p + "/online") == "1" for p in glob.glob(root + "/*")
+                       if _read(p + "/type") in ("Mains", "USB") and _read(p + "/scope", "System") != "Device")
+        return {
+            "name": os.path.basename(d),
+            "model": _read(d + "/model_name"),
+            "percent": None if percent is None else int(round(percent)),
+            "status": status,
+            "voltage": None if volt is None else round(volt, 3),
+            "current": None if amp is None else round(amp, 3),
+            "power": None if power is None else round(power, 2),
+            "time_to_empty": None if empty is None else int(empty),
+            "time_to_full": None if full_t is None else int(full_t),
+            "capacity_mah": None if cap is None else int(round(cap)),
+            "external_power": external or status in ("charging", "full", "not_charging"),
+        }
+    return None
+
+
 class StatsCollector:
     """Keeps counters between samples so rates (CPU %, net B/s) are meaningful."""
 
@@ -241,6 +298,7 @@ class StatsCollector:
             "cpu_temp": cpu_temp,
             "devfreq": _devfreq(),
             "fan_percent": _fan(),
+            "battery": battery(),
             "disks": disks,
             "network": self._network(),
             "wifi": self._wifi(),

@@ -131,7 +131,7 @@ void main() {
       log.done();
     });
 
-    // covers: UX-03, UX-01, STAT-01, INP-04, WIFI-01, WIFI-08, TERM-01, CON-06
+    // covers: UX-03, UX-01, STAT-01, STAT-03, INP-04, WIFI-01, WIFI-08, TERM-01, CON-06
     testWidgets('all tabs fit on ${entry.key}', (tester) async {
       await setSize(tester, entry.value);
       final log = ErrorLog();
@@ -141,6 +141,8 @@ void main() {
       await tester.pump(const Duration(milliseconds: 400));
       // Dashboard
       log.found(find.text('10.0.0.42'), 'IP on dashboard');
+      log.found(find.text('Battery'), 'battery gauge (STAT-03)');
+      log.found(find.text('on battery · 3.9 W'), 'battery status and power');
       log.check('dashboard');
       for (final tab in ['Recorder', 'Wi-Fi', 'Terminal', 'Remote', 'Dashboard']) {
         await tester.tap(find.text(tab).last);

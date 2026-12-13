@@ -246,15 +246,34 @@ def cmd_web(ctl, a):
     out(a, info, human)
 
 
+def fmt_battery(b):
+    """STAT-03: "66% on battery 3.9 W (15.60 V, 0.25 A), 1:20:00 left"."""
+    words = {"discharging": "on battery", "charging": "charging", "full": "full",
+             "not_charging": "plugged in, idle"}
+    parts = ["%s%%" % ("?" if b.get("percent") is None else b["percent"]), words.get(b.get("status"), b.get("status"))]
+    if b.get("power") is not None:
+        parts.append("%.1f W" % b["power"])
+    if b.get("voltage") is not None and b.get("current") is not None:
+        parts.append("(%.2f V, %.2f A)" % (b["voltage"], abs(b["current"])))
+    line = " ".join(parts)
+    if b.get("time_to_empty"):
+        line += ", %s left" % fmt_dur(b["time_to_empty"])
+    elif b.get("time_to_full"):
+        line += ", full in %s" % fmt_dur(b["time_to_full"])
+    return line
+
+
 def cmd_stats(ctl, a):
     if getattr(a, "watch", False):              # STAT-02: live, every 2 s
         try:
             while True:
                 s = ctl.call("stats.get")
                 c, m = s["cpu"], s["memory"]
-                print("%s  CPU %5.1f%%  %s°C  mem %s/%s  load %s" % (
+                b = s.get("battery")
+                print("%s  CPU %5.1f%%  %s°C  mem %s/%s  load %s%s" % (
                     time.strftime("%H:%M:%S"), c["percent"], "%.0f" % (s.get("cpu_temp") or 0),
-                    fmt_size(m["used"]), fmt_size(m["total"]), " ".join(map(str, c["load"]))), flush=True)
+                    fmt_size(m["used"]), fmt_size(m["total"]), " ".join(map(str, c["load"])),
+                    "  battery %s" % fmt_battery(b) if b else ""), flush=True)
                 time.sleep(2)
         except KeyboardInterrupt:
             return 0
@@ -266,6 +285,8 @@ def cmd_stats(ctl, a):
         print("IP       : %s (gateway %s)" % (net.get("ip"), net.get("gateway")))
         if s.get("wifi"):
             print("Wi-Fi    : %s %s%%" % (s["wifi"].get("ssid"), s["wifi"].get("signal")))
+        if s.get("battery"):
+            print("Battery  : " + fmt_battery(s["battery"]))
         c = s["cpu"]
         print("CPU      : %s%%  load %s  %s" % (c["percent"], " ".join(map(str, c["load"])),
                                                 " ".join("%d%%" % p for p in c["per_core"])))

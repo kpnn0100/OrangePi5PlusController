@@ -48,6 +48,15 @@ Color loadColor(num? pct) {
   return const Color(0xFFEC7E76);
 }
 
+/// Battery level (STAT-03): red when low, amber when getting low, green while charging or full.
+Color batteryColor(num? pct, String? status) {
+  if (pct == null) return Colors.grey;
+  if (pct <= 10) return const Color(0xFFEC7E76);
+  if (pct <= 25) return const Color(0xFFDDB764);
+  if (status == 'charging' || status == 'full') return const Color(0xFF7CC495);
+  return const Color(0xFF8FB3E0);
+}
+
 IconData signalIcon(int? signal) {
   if (signal == null) return Icons.signal_wifi_off;
   if (signal >= 75) return Icons.signal_wifi_4_bar;

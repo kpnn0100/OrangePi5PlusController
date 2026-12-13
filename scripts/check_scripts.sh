@@ -32,7 +32,7 @@ done
 (cd /tmp && "$ROOT/scripts/build_apk.sh" --help >/dev/null 2>&1) && ok "build_apk.sh from another directory" || bad "build_apk.sh from another directory"
 # SET-08: install.sh is the only script that sets a machine up - its parts refuse to run alone,
 # and no other setup script exists
-for s in install_deps.sh setup_io_perms.sh setup_hotspot_dns.sh setup_hdmirx.sh setup_gpu.sh install_backup.sh; do
+for s in install_deps.sh setup_io_perms.sh setup_hotspot_dns.sh setup_hdmirx.sh setup_gpu.sh install_backup.sh setup_battery.sh; do
     out=$(bash "$ROOT/server/scripts/$s" --check root 2>&1); rc=$?
     [ "$rc" = 2 ] && [[ "$out" == *"run ./install.sh"* ]] && ok "$s refuses to run without install.sh" || bad "$s ran on its own ($rc: $out)"
     grep -qF -- "$s\" --from-install-sh" "$ROOT/server/install.sh" && ok "install.sh runs $s" || bad "install.sh does not run $s"
@@ -41,10 +41,10 @@ others=$(cd "$ROOT" && git ls-files '*.sh' | grep -iE '(^|/)(setup_(pi|all|gpu|h
          grep -vxE 'install\.sh|server/install\.sh|server/scripts/(install_deps|install_backup|setup_gpu|setup_hdmirx)\.sh')
 [ -z "$others" ] && ok "no other machine setup script in the repo" || bad "other setup scripts: $others"
 help=$("$ROOT/install.sh" --help)
-for o in --autologin --no-gpu --slot --backup --modules; do
+for o in --autologin --no-gpu --slot --backup --battery --modules; do
     [[ "$help" == *"$o"* ]] || bad "install.sh --help lacks $o"
 done
-ok "install.sh --help lists --autologin, --no-gpu, --slot, --backup, --modules"
+ok "install.sh --help lists --autologin, --no-gpu, --slot, --backup, --battery, --modules"
 
 # covers: ADM-06, SET-05 - install.sh into a throwaway home: a slot with its own dirs, port,
 # password, modules and autostart entry; uninstall removes it again

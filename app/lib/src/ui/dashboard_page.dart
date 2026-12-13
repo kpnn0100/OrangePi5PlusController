@@ -121,6 +121,14 @@ class _GaugesCard extends StatelessWidget {
     final mem = _m(s['memory']);
     final disks = _l(s['disks']);
     final root = disks.isEmpty ? <String, dynamic>{} : _m(disks.first);
+    final bat = s['battery'] is Map ? _m(s['battery']) : null;
+    final batPower = _d(bat?['power']);
+    const batWords = {
+      'discharging': 'on battery',
+      'charging': 'charging',
+      'full': 'full',
+      'not_charging': 'plugged in',
+    };
     return SectionCard(
       title: 'Live',
       icon: Icons.monitor_heart_outlined,
@@ -129,6 +137,16 @@ class _GaugesCard extends StatelessWidget {
         spacing: 12,
         runSpacing: 16,
         children: [
+          if (bat != null)
+            RingGauge(
+                value: (_d(bat['percent']) ?? 0) / 100,
+                label: 'Battery',
+                center: fmtPct(bat['percent'] as num?),
+                sublabel: [
+                  batWords[bat['status']] ?? '${bat['status']}',
+                  if (batPower != null) '${batPower.toStringAsFixed(1)} W',
+                ].join(' · '),
+                color: batteryColor(bat['percent'] as num?, bat['status'] as String?)),
           RingGauge(value: cpu / 100, label: 'CPU', center: fmtPct(cpu), color: loadColor(cpu)),
           RingGauge(
               value: (temp ?? 0) / 100, label: 'Temperature', center: temp == null ? '–' : '${temp.round()}°',

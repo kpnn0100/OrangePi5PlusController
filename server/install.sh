@@ -52,6 +52,10 @@
 #
 # The backup terminal (ADM-09): a terminal-only server on port 8181 that slot installs never touch -
 #   --backup [...]        install it instead of a slot; see: install.sh --backup --help
+#
+# Battery monitor (BAT-01..04): an INA219 on the header's I2C as a standard Linux battery -
+#   --battery [...]       set it up or change it (e.g. --capacity 3000 for another pack, live)
+#                         instead of a slot; see: install.sh --battery --help
 set -euo pipefail
 
 SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -63,6 +67,12 @@ for a in "$@"; do
 done
 CODE="$SRC"                                   # the installed copy lives in <slot>/bin/
 [ -d "$CODE/arstro_remote" ] || [ ! -d "$SRC/../arstro_remote" ] || CODE="$(cd "$SRC/.." && pwd)"
+for a in "$@"; do
+    if [ "$a" = --battery ]; then
+        [ -d "$SRC/drivers/ina219_battery" ] || { echo "error: run install.sh --battery from an Arstro Remote checkout" >&2; exit 1; }
+        ARSTRO_CODE="$CODE" exec "$SRC/scripts/setup_battery.sh" --from-install-sh "$@"
+    fi
+done
 SLOT=a PORT="" PASSWORD="" MODULES="all" BT="" BOOT="" ACTIVATE=0
 RELAY_URL="" RELAY_TOKEN="" RELAY_NAME="" RELAY_KEY=""
 DEPS=1 PERMS=1 START=1 UNINSTALL=0 PURGE=0 YES=0 FORCE_OWN=0 GPU=1 AUTOLOGIN=0 REBOOT_NEEDED=0
