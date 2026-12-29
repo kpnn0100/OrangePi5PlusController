@@ -1,0 +1,148 @@
+#!/usr/bin/env python3
+"""One fan for the whole board (FAN-01): full speed while any component is hot.
+
+The kernel's pwm-fan driver follows the SoC's temperature only. This service reads every sensor
+Linux has - thermal zones and hwmon (SoC, Wi-Fi, ...) and the NVMe drives' own - and runs the fan
+from the threshold on, until all of them are 5 degrees below it. Run by arstro-fan.service as
+root; when it stops, the fan is left running.
+
+    arstro-fan [--on 60] [--once]      --once: print the sensors and what the fan should do
+"""
+
+import argparse
+import ctypes
+import fcntl
+import glob
+import os
+import signal
+import sys
+import time
+
+HYSTERESIS = 5
+NVME_EVERY = 15          # seconds between SMART reads
+NVME_IOCTL_ADMIN_CMD = 0xC0484E41
+
+
+def read(path):
+    try:
+        with open(path) as f:
+            return f.read().strip()
+    except OSError:      # e.g. the Wi-Fi's sensor while the radio is off
+        return None
+
+
+def temperatures(sys_root="/sys"):
+    """{sensor: degrees C} from thermal zones and hwmon."""
+    raw = {}
+    for z in glob.glob(sys_root + "/class/thermal/thermal_zone*"):
+        raw["%s (%s)" % (read(z + "/type") or "zone", os.path.basename(z))] = read(z + "/temp")
+    for t in glob.glob(sys_root + "/class/hwmon/hwmon*/temp*_input"):
+        d, name = os.path.split(t)
+        raw["%s (%s %s)" % (read(d + "/name") or "sensor", os.path.basename(d), name[:-6])] = read(t)
+    good = {}
+    for k, v in raw.items():
+        try:
+            c = int(v) / 1000
+        except (TypeError, ValueError):
+            continue
+        if 0 < c < 150:
+            good[k] = c
+    return good
+
+
+class NvmeAdminCmd(ctypes.Structure):
+    _fields_ = [("opcode", ctypes.c_uint8), ("flags", ctypes.c_uint8), ("rsvd1", ctypes.c_uint16),
+                ("nsid", ctypes.c_uint32), ("cdw2", ctypes.c_uint32), ("cdw3", ctypes.c_uint32),
+                ("metadata", ctypes.c_uint64), ("addr", ctypes.c_uint64),
+                ("metadata_len", ctypes.c_uint32), ("data_len", ctypes.c_uint32),
+                ("cdw10", ctypes.c_uint32), ("cdw11", ctypes.c_uint32), ("cdw12", ctypes.c_uint32),
+                ("cdw13", ctypes.c_uint32), ("cdw14", ctypes.c_uint32), ("cdw15", ctypes.c_uint32),
+                ("timeout_ms", ctypes.c_uint32), ("result", ctypes.c_uint32)]
+
+
+assert ctypes.sizeof(NvmeAdminCmd) == 72
+
+
+def nvme_temperatures():
+    """The drives' composite temperature from their SMART log (this kernel has no hwmon for them)."""
+    out = {}
+    for c in glob.glob("/sys/class/nvme/nvme*"):
+        name = os.path.basename(c)
+        buf = ctypes.create_string_buffer(512)
+        cmd = NvmeAdminCmd(opcode=0x02, nsid=0xFFFFFFFF, addr=ctypes.addressof(buf), data_len=512,
+                           cdw10=0x02 | (127 << 16), timeout_ms=2000)     # get log page: SMART, 128 dwords
+        try:
+            fd = os.open("/dev/" + name, os.O_RDONLY)
+            try:
+                if fcntl.ioctl(fd, NVME_IOCTL_ADMIN_CMD, cmd) != 0:
+                    continue
+            finally:
+                os.close(fd)
+        except OSError:
+            continue
+        celsius = int.from_bytes(buf.raw[1:3], "little") - 273
+        if 0 < celsius < 150:
+            out[name] = celsius
+    return out
+
+
+def wanted(temps, running, on):
+    """Should the fan run? No reading at all counts as hot."""
+    if not temps:
+        return True
+    hottest = max(temps.values())
+    return hottest > on - HYSTERESIS if running else hottest >= on
+
+
+def fan_dir(sys_root="/sys"):
+    for d in glob.glob(sys_root + "/class/hwmon/hwmon*"):
+        if read(d + "/name") == "pwmfan":
+            return d
+    return None
+
+
+def set_fan(d, running):
+    """The kernel driver moves the fan too, at the SoC's own steps: write whenever it differs."""
+    value = "255" if running else "0"
+    if read(d + "/pwm1") != value:
+        with open(d + "/pwm1", "w") as f:
+            f.write(value)
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--on", type=int, default=60, help="fan on from this temperature (default 60)")
+    p.add_argument("--once", action="store_true")
+    a = p.parse_args()
+    d = fan_dir()
+    if a.once:
+        t = {**temperatures(), **nvme_temperatures()}
+        for k in sorted(t, key=t.get, reverse=True):
+            print("%3.0f C  %s" % (t[k], k))
+        print("fan: %s" % ("runs at %s of 255" % read(d + "/pwm1") if d else "no pwm-fan on this machine"))
+        return 0
+    if not d:
+        print("no pwm-fan on this machine", file=sys.stderr)
+        return 1
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    running, nvme, nvme_at = False, {}, None
+    try:
+        while True:
+            now = time.monotonic()
+            if nvme_at is None or now - nvme_at >= NVME_EVERY:
+                nvme, nvme_at = nvme_temperatures(), now
+            temps = {**temperatures(), **nvme}
+            want = wanted(temps, running, a.on)
+            if want != running:
+                hot = max(temps, key=temps.get) if temps else None
+                print("fan %s: %s" % ("on" if want else "off", "hottest is %s at %.0f C" % (hot, temps[hot])
+                                      if hot else "no sensor answers"), flush=True)
+            running = want
+            set_fan(d, running)
+            time.sleep(2)
+    finally:
+        set_fan(d, True)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -33,6 +33,8 @@ NAME=arstro-ina219-battery
 KVER=$(uname -r)
 MODDIR=/lib/modules/$KVER/updates/arstro
 PARAMS=/sys/module/ina219_battery/parameters
+KEEP=/usr/local/lib/arstro/battery-keep       # keeps the percentage over a reboot (BAT-05)
+UNIT=/etc/systemd/system/arstro-battery.service
 
 say() { printf '\033[1m==> %s\033[0m\n' "$*"; }
 die() { printf '\033[31merror: %s\033[0m\n' "$*" >&2; exit 1; }
@@ -91,6 +93,7 @@ if [ "$ACTION" = check ]; then
     [ -f "$CONF" ] && echo "   settings: $(grep '^options' "$CONF" | cut -d' ' -f3-)  ($(grep '^# arstro-battery' "$CONF" | cut -d' ' -f3-))" ||
         { echo "   settings: none"; ok=1; }
     if [ -n "$ENV" ] && grep -qE "^user_overlays=.*\b$NAME\b" "$ENV"; then echo "   overlay: $NAME in $ENV"; else echo "   overlay: not enabled"; ok=1; fi
+    echo "   percentage kept over reboots: $(systemctl is-active arstro-battery 2>/dev/null || true)"
     reading || { echo "   battery: not in /sys/class/power_supply yet (reboot after the setup?)"; ok=1; }
     exit $ok
 fi
@@ -102,6 +105,9 @@ if [ "$ACTION" = remove ]; then
     if [ -n "$ENV" ] && grep -q '^user_overlays=' "$ENV"; then
         sudo sed -i -E "/^user_overlays=/{s/\b$NAME\b//; s/  +/ /g; s/= +/=/; s/ +$//}; /^user_overlays=$/d" "$ENV"
     fi
+    sudo systemctl disable --now arstro-battery.service 2>/dev/null || true
+    sudo rm -f "$KEEP" "$UNIT"
+    sudo systemctl daemon-reload
     sudo rm -f "/boot/overlay-user/$NAME.dtbo" "$CONF" "$MODDIR/ina219_battery.ko"
     sudo depmod -a "$KVER"
     sudo modprobe -r ina219_battery 2>/dev/null || true
@@ -141,7 +147,7 @@ fi
 say "Building the battery driver for $KVER"
 build=$(mktemp -d)
 trap 'rm -rf "$build"' EXIT
-cp "$DRV/ina219_battery.c" "$DRV/Makefile" "$build/"
+cp "$DRV/ina219_battery.c" "$DRV/ina219_soc.h" "$DRV/Makefile" "$build/"
 make -s -C "/lib/modules/$KVER/build" M="$build" modules >"$build/log" 2>&1 || { cat "$build/log" >&2; die "the driver did not build"; }
 if ! cmp -s "$build/ina219_battery.ko" "$MODDIR/ina219_battery.ko"; then
     sudo install -D -m 644 "$build/ina219_battery.ko" "$MODDIR/ina219_battery.ko"
@@ -158,6 +164,7 @@ printf '# Arstro Remote battery (./install.sh --battery ... changes it)\n# arstr
     "$ADDR" "$SHUNT" "$BUS" "$PINCTRL" "$CELLS" "$CAPACITY" "$REVERSE" | sudo tee "$CONF" >/dev/null
 if [ -d "$PARAMS" ]; then
     if [ -n "${NEW_DRIVER:-}" ]; then
+        sudo systemctl stop arstro-battery.service 2>/dev/null || true    # saves the percentage
         sudo modprobe -r ina219_battery && sudo modprobe ina219_battery && echo "   reloaded the new driver"
     else
         for kv in "cells=$CELLS" "capacity_mah=$CAPACITY" "reverse=$([ "$REVERSE" = 1 ] && echo Y || echo N)"; do
@@ -166,6 +173,25 @@ if [ -d "$PARAMS" ]; then
         echo "   applied now (no reboot needed)"
     fi
 fi
+
+# With a charger on, the voltage does not tell the percentage: it has to survive a reboot (BAT-05)
+sudo install -D -m 755 "$SRC/scripts/battery-keep" "$KEEP"
+sudo tee "$UNIT" >/dev/null <<EOF
+[Unit]
+Description=Keep the INA219 battery percentage over a reboot (Arstro Remote)
+
+[Service]
+ExecStart=$KEEP
+StateDirectory=arstro-battery
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+EOF
+sudo systemctl daemon-reload
+sudo systemctl enable arstro-battery.service 2>/dev/null
+sudo systemctl restart arstro-battery.service
 
 # ---------------------------------------------------------------- 4. device-tree overlay
 say "Device-tree overlay $NAME ($BUS)"

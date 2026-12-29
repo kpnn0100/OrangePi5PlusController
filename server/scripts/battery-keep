@@ -1,0 +1,21 @@
+#!/bin/sh
+# Keep the INA219 battery's percentage over a reboot (BAT-05): give the driver the last one when
+# it starts, then save it every minute and at shutdown. Run by arstro-battery.service.
+BAT=${ARSTRO_BAT:-/sys/class/power_supply/BAT0}
+PARAM=${ARSTRO_BAT_PARAM:-/sys/module/ina219_battery/parameters/restore_pct}
+FILE=${STATE_DIRECTORY:-/var/lib/arstro-battery}/percent
+
+save() {
+    p=$(cat "$BAT/capacity" 2>/dev/null) || return 0
+    [ -n "$p" ] && [ "$p" != "$(cat "$FILE" 2>/dev/null)" ] || return 0
+    echo "$p" >"$FILE.tmp" && sync "$FILE.tmp" && mv "$FILE.tmp" "$FILE"
+}
+nap() { sleep "$1" & wait $!; }     # a signal ends the wait at once
+
+trap 'exit 0' TERM INT
+until [ -r "$BAT/capacity" ] && [ -w "$PARAM" ]; do nap 2; done
+last=$(cat "$FILE" 2>/dev/null)
+case "$last" in ''|*[!0-9]*) ;; *) echo "$last" >"$PARAM" ;; esac
+nap 3                               # the driver takes it with its next sample
+trap 'save; exit 0' TERM INT
+while :; do save; nap 60; done

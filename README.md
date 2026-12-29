@@ -103,6 +103,20 @@ SDA → pin 3, SCL → pin 5, then:
 `--cells N` (default 4), `--reverse on` (discharging reads as charging), `--shunt UOHM` (default
 0.1 ohm) and `--addr 0xNN` cover other packs and boards. Run it again after a kernel update.
 
+While charging, the pack shows the charger's voltage, so the percentage then counts the charge
+going in (from the last value, also over a reboot) and reaches 100 % when the charger is done.
+
+### The fan
+
+One fan cools the whole board: it runs while any component (SoC, Wi-Fi, NVMe) is at 60 °C or
+above, until all are at 55 °C or below. `install.sh` sets this up; to do it alone or change it:
+
+```bash
+./install.sh --fan                 # fan on from 60 C
+./install.sh --fan --on 55         # another threshold
+./install.sh --fan --check         # temperatures and the service
+```
+
 ## Using it
 
 **App** - open Arstro Remote, tap *Scan*, pick `Arstro-<hostname>` (new phones can pair during the

@@ -56,6 +56,10 @@
 # Battery monitor (BAT-01..04): an INA219 on the header's I2C as a standard Linux battery -
 #   --battery [...]       set it up or change it (e.g. --capacity 3000 for another pack, live)
 #                         instead of a slot; see: install.sh --battery --help
+#
+# The board's fan (FAN-01/02): on while any component (SoC, Wi-Fi, NVMe) is at 60 C or above. A slot
+# install sets it up where the board has a fan header; by hand, or with another threshold -
+#   --fan [...]           e.g. --fan --on 55, --fan --check; see: install.sh --fan --help
 set -euo pipefail
 
 SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -71,6 +75,11 @@ for a in "$@"; do
     if [ "$a" = --battery ]; then
         [ -d "$SRC/drivers/ina219_battery" ] || { echo "error: run install.sh --battery from an Arstro Remote checkout" >&2; exit 1; }
         ARSTRO_CODE="$CODE" exec "$SRC/scripts/setup_battery.sh" --from-install-sh "$@"
+    fi
+done
+for a in "$@"; do
+    if [ "$a" = --fan ]; then
+        exec bash "$SRC/scripts/setup_fan.sh" --from-install-sh "$@"
     fi
 done
 SLOT=a PORT="" PASSWORD="" MODULES="all" BT="" BOOT="" ACTIVATE=0
@@ -284,6 +293,16 @@ if [ "$PERMS" = 1 ] && has_mod connection && ! bash "$SRC/scripts/setup_hotspot_
     fi
 fi
 
+# the board's fan: on while any component is hot, not only the SoC (FAN-01)
+if [ "$PERMS" = 1 ] && bash "$SRC/scripts/setup_fan.sh" --from-install-sh --needed; then
+    say "Fan: on while any component is hot (SoC, Wi-Fi, NVMe)"
+    if need_sudo "the fan service"; then
+        bash "$SRC/scripts/setup_fan.sh" --from-install-sh || warn "the fan service could not be set up"
+    else
+        warn "no sudo - the fan follows only the SoC until you run: ./install.sh --fan"
+    fi
+fi
+
 # camera: the HDMI RX port (Orange Pi images: device-tree overlay + CMA, then a reboot)
 if [ "$PERMS" = 1 ] && has_mod camera && ! bash "$SRC/scripts/setup_hdmirx.sh" --from-install-sh --check; then
     say "Camera: the HDMI RX port (device-tree overlay, CMA)"
@@ -332,6 +351,7 @@ install -m 755 "$SRC/install.sh" "$APP_DIR.new/bin/install.sh"
 mkdir -p "$APP_DIR.new/bin/scripts"
 install -m 755 "$SRC/scripts/install_deps.sh" "$SRC/scripts/setup_io_perms.sh" "$SRC/scripts/setup_hotspot_dns.sh" \
     "$SRC/scripts/setup_hdmirx.sh" "$SRC/scripts/setup_gpu.sh" "$SRC/scripts/install_backup.sh" \
+    "$SRC/scripts/setup_fan.sh" "$SRC/scripts/arstro-fan" \
     "$SRC/scripts/arstro-remote-launcher" "$APP_DIR.new/bin/scripts/"
 python3 - "$APP_DIR.new" <<'EOF'
 import compileall, sys

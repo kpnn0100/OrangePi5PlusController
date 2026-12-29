@@ -13,9 +13,10 @@
  * so UPower and the desktop's battery indicator, and any program that reads power_supply,
  * see it like a laptop battery.
  *
- * Percentage: from the open-circuit voltage (the measured voltage corrected by current x pack
- * resistance, looked up in a Li-ion curve); with the capacity known, the charge in and out is
- * counted between those voltage readings, which pull the count back slowly (fast at rest).
+ * Percentage: ina219_soc.h. On battery from the open-circuit voltage (the measured voltage
+ * corrected by current x pack resistance, looked up in a Li-ion curve) and the charge counted out;
+ * with a charger on only from the charge counted in, never from the voltage. restore_pct gives the
+ * driver the percentage from before a reboot (arstro-battery.service writes it).
  *
  * Device tree (an overlay on the I2C bus):  battery@40 { compatible = "arstro,ina219-battery";
  *     reg = <0x40>; shunt-resistor = <100000>; };   - the shunt in micro-ohms (default 0.1 ohm).
@@ -33,6 +34,8 @@
 #include <linux/power_supply.h>
 #include <linux/version.h>
 #include <linux/workqueue.h>
+
+#include "ina219_soc.h"
 
 #define INA219_CONFIG		0x00
 #define INA219_SHUNT		0x01
@@ -65,6 +68,10 @@ static unsigned int full_cell_mv = 4150;
 module_param(full_cell_mv, uint, 0644);
 MODULE_PARM_DESC(full_cell_mv, "idle cell voltage that counts as full (default 4150 mV)");
 
+static int restore_pct = -1;
+module_param(restore_pct, int, 0644);
+MODULE_PARM_DESC(restore_pct, "percentage before the reboot, used when the driver starts with a charger on (-1 = not known)");
+
 #define POLL_MS		1000
 #define NOMINAL_CELL_MV	3700
 
@@ -87,6 +94,7 @@ struct ina219_battery {
 	int voltage_uv;		/* battery side (VIN+) */
 	int current_ua;		/* > 0 discharging */
 	int soc_mpct;		/* 0..100000 */
+	struct soc_state soc;
 	int status;
 };
 
@@ -116,8 +124,15 @@ static int ina219_read(struct ina219_battery *b, u8 reg)
 static void ina219_sample(struct ina219_battery *b)
 {
 	int shunt, bus, n = cells ? cells : 1;
-	s64 i_ua, dt_ms;
-	int v_uv, cell_ocv_mv, soc_v, status, old_status, old_pct;
+	static const int statuses[] = {
+		[SOC_DISCHARGING] = POWER_SUPPLY_STATUS_DISCHARGING,
+		[SOC_CHARGING] = POWER_SUPPLY_STATUS_CHARGING,
+		[SOC_IDLE] = POWER_SUPPLY_STATUS_NOT_CHARGING,
+		[SOC_IS_FULL] = POWER_SUPPLY_STATUS_FULL,
+	};
+	struct soc_input in;
+	s64 i_ua;
+	int v_uv, cell_ocv_mv, status, old_status, old_pct;
 	ktime_t now = ktime_get();
 
 	shunt = ina219_read(b, INA219_SHUNT);
@@ -142,38 +157,19 @@ static void ina219_sample(struct ina219_battery *b)
 		i_ua = -i_ua;
 
 	cell_ocv_mv = (int)div_s64((s64)v_uv + div_s64(i_ua * pack_mohm, 1000), 1000) / n;
-	soc_v = ocv_to_mpct(cell_ocv_mv);
-
-	if (abs(i_ua) < (s64)idle_ma * 1000)
-		status = cell_ocv_mv >= full_cell_mv ? POWER_SUPPLY_STATUS_FULL
-						     : POWER_SUPPLY_STATUS_NOT_CHARGING;
-	else
-		status = i_ua > 0 ? POWER_SUPPLY_STATUS_DISCHARGING : POWER_SUPPLY_STATUS_CHARGING;
+	in.i_ua = i_ua;
+	in.soc_v = (s64)ocv_to_mpct(cell_ocv_mv) * (SOC_PCT / 1000);
+	in.high = cell_ocv_mv >= (int)full_cell_mv;
+	in.idle_ma = idle_ma;
+	in.capacity_mah = capacity_mah;
+	in.restore_pct = restore_pct;
 
 	mutex_lock(&b->lock);
 	old_status = b->have_sample ? b->status : -1;
 	old_pct = b->soc_mpct / 1000;
-	if (!b->have_sample) {
-		b->soc_mpct = soc_v;
-	} else {
-		s64 soc = b->soc_mpct, tau_ms;
-
-		dt_ms = ktime_ms_delta(now, b->last);
-		if (dt_ms > 10000)
-			dt_ms = 10000;
-		if (capacity_mah) {
-			/* coulomb count: mpct = uAh * 100 / mAh, uAh = uA * ms / 3.6e6 */
-			soc -= div_s64(i_ua * dt_ms, 36000LL * capacity_mah);
-			tau_ms = status == POWER_SUPPLY_STATUS_DISCHARGING ||
-				 status == POWER_SUPPLY_STATUS_CHARGING ? 600000 : 60000;
-		} else {
-			tau_ms = 20000;
-		}
-		soc += div_s64((soc_v - soc) * dt_ms, tau_ms);
-		b->soc_mpct = clamp_t(s64, soc, 0, 100000);
-	}
-	if (status == POWER_SUPPLY_STATUS_FULL)
-		b->soc_mpct = 100000;
+	in.dt_ms = b->have_sample ? (int)min_t(s64, ktime_ms_delta(now, b->last), 10000) : 0;
+	status = statuses[soc_step(&b->soc, &in)];
+	b->soc_mpct = (int)div_s64(b->soc.soc, SOC_PCT / 1000);
 	b->voltage_uv = v_uv;
 	b->current_ua = (int)i_ua;
 	b->status = status;
@@ -319,7 +315,7 @@ static int bat_get(struct power_supply *psy, enum power_supply_property psp,
 			val->intval = (int)div_s64(now_uah * 3600, (s32)i);
 		break;
 	case POWER_SUPPLY_PROP_TIME_TO_FULL_NOW:
-		if (!full_uah || b->status != POWER_SUPPLY_STATUS_CHARGING)
+		if (!full_uah || b->status != POWER_SUPPLY_STATUS_CHARGING || i >= 0)
 			ret = -ENODATA;
 		else
 			val->intval = (int)div_s64((full_uah - now_uah) * 3600, (s32)-i);
