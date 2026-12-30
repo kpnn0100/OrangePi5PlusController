@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
-"""One fan for the whole board (FAN-01): full speed while any component is hot.
+"""One fan for the whole board (FAN-01): the hottest component sets its speed.
 
 The kernel's pwm-fan driver follows the SoC's temperature only. This service reads every sensor
-Linux has - thermal zones and hwmon (SoC, Wi-Fi, ...) and the NVMe drives' own - and runs the fan
-from the threshold on, until all of them are 5 degrees below it. Run by arstro-fan.service as
-root; when it stops, the fan is left running.
+Linux has - thermal zones and hwmon (SoC, Wi-Fi, ...) and the NVMe drives' own - and takes the
+hottest: the fan starts slowly at 60 C, speeds up evenly to full speed at 90 C, and stops when all
+of them are 5 degrees below the start. Run by arstro-fan.service as
+root; when it stops, the fan is left at full speed.
 
-    arstro-fan [--on 60] [--once]      --once: print the sensors and what the fan should do
+    arstro-fan [--on 60] [--full 90] [--once]      --once: print the sensors and the fan
 """
 
 import argparse
@@ -19,6 +20,9 @@ import sys
 import time
 
 HYSTERESIS = 5
+SLOWEST, FULL = 50, 255  # pwm; 50 is the kernel's own lowest step for this fan
+SLOW_DOWN = 5            # pwm per round: speed up at once, slow down gently
+KICK = 1                 # seconds at full speed to get a standing fan turning
 NVME_EVERY = 15          # seconds between SMART reads
 NVME_IOCTL_ADMIN_CMD = 0xC0484E41
 
@@ -86,12 +90,15 @@ def nvme_temperatures():
     return out
 
 
-def wanted(temps, running, on):
-    """Should the fan run? No reading at all counts as hot."""
+def wanted(temps, pwm, on, full):
+    """The next pwm (0-255), from the hottest sensor and the present pwm. No reading = full speed."""
     if not temps:
-        return True
+        return FULL
     hottest = max(temps.values())
-    return hottest > on - HYSTERESIS if running else hottest >= on
+    if hottest < on and (not pwm or hottest <= on - HYSTERESIS):
+        return 0
+    share = min(max((hottest - on) / (full - on), 0), 1)
+    return max(round(SLOWEST + share * (FULL - SLOWEST)), pwm - SLOW_DOWN)
 
 
 def fan_dir(sys_root="/sys"):
@@ -101,9 +108,9 @@ def fan_dir(sys_root="/sys"):
     return None
 
 
-def set_fan(d, running):
+def set_fan(d, pwm):
     """The kernel driver moves the fan too, at the SoC's own steps: write whenever it differs."""
-    value = "255" if running else "0"
+    value = str(pwm)
     if read(d + "/pwm1") != value:
         with open(d + "/pwm1", "w") as f:
             f.write(value)
@@ -112,8 +119,11 @@ def set_fan(d, running):
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--on", type=int, default=60, help="fan on from this temperature (default 60)")
+    p.add_argument("--full", type=int, default=90, help="full speed from this temperature (default 90)")
     p.add_argument("--once", action="store_true")
     a = p.parse_args()
+    if a.full <= a.on:
+        p.error("--full must be above --on")
     d = fan_dir()
     if a.once:
         t = {**temperatures(), **nvme_temperatures()}
@@ -125,23 +135,26 @@ def main():
         print("no pwm-fan on this machine", file=sys.stderr)
         return 1
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
-    running, nvme, nvme_at = False, {}, None
+    pwm, nvme, nvme_at = 0, {}, None
     try:
         while True:
             now = time.monotonic()
             if nvme_at is None or now - nvme_at >= NVME_EVERY:
                 nvme, nvme_at = nvme_temperatures(), now
             temps = {**temperatures(), **nvme}
-            want = wanted(temps, running, a.on)
-            if want != running:
+            want = wanted(temps, pwm, a.on, a.full)
+            if bool(want) != bool(pwm):
                 hot = max(temps, key=temps.get) if temps else None
                 print("fan %s: %s" % ("on" if want else "off", "hottest is %s at %.0f C" % (hot, temps[hot])
                                       if hot else "no sensor answers"), flush=True)
-            running = want
-            set_fan(d, running)
+            if want and not pwm:
+                set_fan(d, FULL)
+                time.sleep(KICK)
+            pwm = want
+            set_fan(d, pwm)
             time.sleep(2)
     finally:
-        set_fan(d, True)
+        set_fan(d, FULL)
 
 
 if __name__ == "__main__":

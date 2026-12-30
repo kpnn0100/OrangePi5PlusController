@@ -57,9 +57,9 @@
 #   --battery [...]       set it up or change it (e.g. --capacity 3000 for another pack, live)
 #                         instead of a slot; see: install.sh --battery --help
 #
-# The board's fan (FAN-01/02): on while any component (SoC, Wi-Fi, NVMe) is at 60 C or above. A slot
-# install sets it up where the board has a fan header; by hand, or with another threshold -
-#   --fan [...]           e.g. --fan --on 55, --fan --check; see: install.sh --fan --help
+# The board's fan (FAN-01/02): the hottest component (SoC, Wi-Fi, NVMe) sets its speed, slow at 60 C to full at 90 C. A slot
+# install sets it up where the board has a fan header; by hand, or with other temperatures -
+#   --fan [...]           e.g. --fan --on 55 --full 80, --fan --check; see: install.sh --fan --help
 set -euo pipefail
 
 SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -293,9 +293,9 @@ if [ "$PERMS" = 1 ] && has_mod connection && ! bash "$SRC/scripts/setup_hotspot_
     fi
 fi
 
-# the board's fan: on while any component is hot, not only the SoC (FAN-01)
+# the board's fan: the hottest component sets its speed, not only the SoC (FAN-01)
 if [ "$PERMS" = 1 ] && bash "$SRC/scripts/setup_fan.sh" --from-install-sh --needed; then
-    say "Fan: on while any component is hot (SoC, Wi-Fi, NVMe)"
+    say "Fan: follows the hottest component (SoC, Wi-Fi, NVMe)"
     if need_sudo "the fan service"; then
         bash "$SRC/scripts/setup_fan.sh" --from-install-sh || warn "the fan service could not be set up"
     else

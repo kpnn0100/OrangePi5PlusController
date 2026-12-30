@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The fan: one threshold for every component (FAN-01) and the installer's options (FAN-02).
+"""The fan: the hottest component sets its speed (FAN-01) and the installer's options (FAN-02).
 
     python3 tests/test_fan.py [-k NAME]
 
@@ -30,7 +30,7 @@ def put(root, path, value):
 
 
 @test("FAN-01")
-def any_hot_component_turns_the_fan_on():
+def the_hottest_component_sets_the_speed():
     with tempfile.TemporaryDirectory() as root:
         put(root, "class/thermal/thermal_zone0/type", "soc-thermal")
         put(root, "class/thermal/thermal_zone0/temp", 45000)
@@ -38,16 +38,22 @@ def any_hot_component_turns_the_fan_on():
         put(root, "class/hwmon/hwmon4/name", "pwmfan")
         put(root, "class/hwmon/hwmon4/pwm1", 0)
         d = fan.fan_dir(root)
-        running = False
-        for wifi, want in ((59, False), (60, True), (56, True), (55, False), (59, False), (72, True)):
+        pwm = 0
+        # rising: slow at 60, half way at 75, full from 90; falling: 5 per round
+        for wifi, want in ((59, 0), (60, 50), (75, 152), (90, 255), (95, 255), (60, 250)):
             put(root, "class/hwmon/hwmon3/temp1_input", wifi * 1000)
-            running = fan.wanted(fan.temperatures(root), running, 60)
-            fan.set_fan(d, running)
-            check(running is want, "Wi-Fi at %d C: fan %s" % (wifi, running))
-            check(fan.read(d + "/pwm1") == ("255" if want else "0"), "the fan header follows")
-        put(root, "class/hwmon/hwmon4/pwm1", 50)        # the kernel's SoC steps moved it
-        fan.set_fan(d, True)
-        check(fan.read(d + "/pwm1") == "255", "taken back from the kernel")
+            pwm = fan.wanted(fan.temperatures(root), pwm, 60, 90)
+            fan.set_fan(d, pwm)
+            check(pwm == want, "Wi-Fi at %d C: pwm %s, expected %s" % (wifi, pwm, want))
+            check(fan.read(d + "/pwm1") == str(want), "the fan header follows")
+        for _ in range(60):
+            pwm = fan.wanted({"wifi": 56}, pwm, 60, 90)
+        check(pwm == 50, "slowest speed between 55 and 60: %s" % pwm)
+        check(fan.wanted({"wifi": 55}, pwm, 60, 90) == 0, "off at 55")
+        check(fan.wanted({"wifi": 59}, 0, 60, 90) == 0, "stays off below 60")
+        put(root, "class/hwmon/hwmon4/pwm1", 100)       # the kernel's SoC steps moved it
+        fan.set_fan(d, 152)
+        check(fan.read(d + "/pwm1") == "152", "taken back from the kernel")
 
 
 @test("FAN-01")
@@ -56,7 +62,7 @@ def broken_sensors():
         put(root, "class/thermal/thermal_zone0/type", "x")
         put(root, "class/thermal/thermal_zone0/temp", -32768000)
         check(fan.temperatures(root) == {}, "an absurd reading does not count")
-    check(fan.wanted({}, False, 60) is True, "no sensor at all: fan on")
+    check(fan.wanted({}, 0, 60, 90) == 255, "no sensor at all: full speed")
 
 
 @test("FAN-02")
@@ -69,6 +75,8 @@ def installer_fan_options():
     for bad in ("20", "hot", "95"):
         r = sh("--on", bad)
         check(r.returncode != 0 and "--on takes" in r.stderr, "%s accepted: %s" % (bad, r.stderr))
+    r = sh("--on", "70", "--full", "65")
+    check(r.returncode != 0 and "--full takes" in r.stderr, r.stderr)
     r = sh("--check")
     check("service:" in r.stdout and "fan:" in r.stdout, r.stdout + r.stderr)
 

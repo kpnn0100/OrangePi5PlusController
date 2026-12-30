@@ -244,7 +244,7 @@ The app gets the web addresses and the password over Bluetooth (`web.info`), pro
 | Path | |
 |---|---|
 | `install.sh`, `server/install.sh` | the one installer and the only setup script (SET-08): slots, modules, password, packages, permissions, Bluetooth, hotspot DNS, HDMI RX, GPU encoder, auto-login, boot, app download; its parts in `server/scripts/` refuse to run alone; `--backup` → `server/scripts/install_backup.sh`; `--battery` → `server/scripts/setup_battery.sh`; `--fan` → `server/scripts/setup_fan.sh` |
-| `server/scripts/arstro-fan` | system service: the fan runs while any component is hot (FAN-01) |
+| `server/scripts/arstro-fan` | system service: the hottest component sets the fan speed (FAN-01) |
 | `server/scripts/battery-keep` | system service: the battery percentage over a reboot (BAT-05) |
 | `server/drivers/ina219_battery/` | kernel driver: an INA219 as a Linux battery (`BAT0` + `AC0` in `/sys/class/power_supply`, BAT-01/02), built on the machine by `install.sh --battery` |
 | `server/arstro_backup/` | the backup terminal (ADM-09/10): its own small server, installed frozen next to the slots |
