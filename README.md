@@ -108,13 +108,13 @@ going in (from the last value, also over a reboot) and reaches 100 % when the ch
 
 ### The fan
 
-One fan cools the whole board, so the hottest component (SoC, Wi-Fi, NVMe) sets its speed: slow at
-60 °C, evenly faster to full speed at 90 °C, off at 55 °C. `install.sh` sets this up; to do it
+One fan cools the whole board, so the hottest component (SoC, Wi-Fi, NVMe) sets its speed: 0 % at
+55 °C, in a straight line to 100 % at 90 °C. `install.sh` sets this up; to do it
 alone or change it:
 
 ```bash
-./install.sh --fan                 # slow from 60 C, full speed at 90 C
-./install.sh --fan --on 55 --full 80   # other temperatures
+./install.sh --fan                 # 0 % at 55 C, 100 % at 90 C
+./install.sh --fan --on 50 --full 80   # other temperatures
 ./install.sh --fan --check         # temperatures and the service
 ```
 

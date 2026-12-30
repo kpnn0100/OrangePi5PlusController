@@ -3,11 +3,11 @@
 
 The kernel's pwm-fan driver follows the SoC's temperature only. This service reads every sensor
 Linux has - thermal zones and hwmon (SoC, Wi-Fi, ...) and the NVMe drives' own - and takes the
-hottest: the fan starts slowly at 60 C, speeds up evenly to full speed at 90 C, and stops when all
-of them are 5 degrees below the start. Run by arstro-fan.service as
+hottest: 0 % at 55 C, in a straight line to 100 % at 90 C. The sensors move in steps of about a
+degree, so the pwm glides to each new value in single steps instead of jumping. Run by arstro-fan.service as
 root; when it stops, the fan is left at full speed.
 
-    arstro-fan [--on 60] [--full 90] [--once]      --once: print the sensors and the fan
+    arstro-fan [--on 55] [--full 90] [--once]      --once: print the sensors and the fan
 """
 
 import argparse
@@ -19,10 +19,8 @@ import signal
 import sys
 import time
 
-HYSTERESIS = 5
-SLOWEST, FULL = 50, 255  # pwm; 50 is the kernel's own lowest step for this fan
-SLOW_DOWN = 5            # pwm per round: speed up at once, slow down gently
-KICK = 1                 # seconds at full speed to get a standing fan turning
+FULL = 255
+TICK, TICKS = 0.2, 10    # the fan moves every 0.2 s, the sensors are read every 2 s
 NVME_EVERY = 15          # seconds between SMART reads
 NVME_IOCTL_ADMIN_CMD = 0xC0484E41
 
@@ -90,15 +88,18 @@ def nvme_temperatures():
     return out
 
 
-def wanted(temps, pwm, on, full):
-    """The next pwm (0-255), from the hottest sensor and the present pwm. No reading = full speed."""
+def target(temps, on, full):
+    """The pwm (0-255) the hottest sensor asks for. No reading at all = full speed."""
     if not temps:
         return FULL
-    hottest = max(temps.values())
-    if hottest < on and (not pwm or hottest <= on - HYSTERESIS):
-        return 0
-    share = min(max((hottest - on) / (full - on), 0), 1)
-    return max(round(SLOWEST + share * (FULL - SLOWEST)), pwm - SLOW_DOWN)
+    share = (max(temps.values()) - on) / (full - on)
+    return round(FULL * min(max(share, 0), 1))
+
+
+def glide(pwm, want):
+    """One tick towards the target: single steps when close, a tenth of the way when far."""
+    step = max(1, abs(want - pwm) // 10)
+    return min(pwm + step, want) if want > pwm else max(pwm - step, want)
 
 
 def fan_dir(sys_root="/sys"):
@@ -118,7 +119,7 @@ def set_fan(d, pwm):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--on", type=int, default=60, help="fan on from this temperature (default 60)")
+    p.add_argument("--on", type=int, default=55, help="0 %% at this temperature, faster above it (default 55)")
     p.add_argument("--full", type=int, default=90, help="full speed from this temperature (default 90)")
     p.add_argument("--once", action="store_true")
     a = p.parse_args()
@@ -135,24 +136,25 @@ def main():
         print("no pwm-fan on this machine", file=sys.stderr)
         return 1
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
-    pwm, nvme, nvme_at = 0, {}, None
+    on, nvme, nvme_at = False, {}, None
+    now_pwm = read(d + "/pwm1") or ""
+    pwm = int(now_pwm) if now_pwm.isdigit() else 0
     try:
         while True:
             now = time.monotonic()
             if nvme_at is None or now - nvme_at >= NVME_EVERY:
                 nvme, nvme_at = nvme_temperatures(), now
             temps = {**temperatures(), **nvme}
-            want = wanted(temps, pwm, a.on, a.full)
-            if bool(want) != bool(pwm):
+            want = target(temps, a.on, a.full)
+            if bool(want) != on:
                 hot = max(temps, key=temps.get) if temps else None
                 print("fan %s: %s" % ("on" if want else "off", "hottest is %s at %.0f C" % (hot, temps[hot])
                                       if hot else "no sensor answers"), flush=True)
-            if want and not pwm:
-                set_fan(d, FULL)
-                time.sleep(KICK)
-            pwm = want
-            set_fan(d, pwm)
-            time.sleep(2)
+            on = bool(want)
+            for _ in range(TICKS):
+                pwm = glide(pwm, want)
+                set_fan(d, pwm)
+                time.sleep(TICK)
     finally:
         set_fan(d, FULL)
 

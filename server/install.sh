@@ -57,9 +57,9 @@
 #   --battery [...]       set it up or change it (e.g. --capacity 3000 for another pack, live)
 #                         instead of a slot; see: install.sh --battery --help
 #
-# The board's fan (FAN-01/02): the hottest component (SoC, Wi-Fi, NVMe) sets its speed, slow at 60 C to full at 90 C. A slot
+# The board's fan (FAN-01/02): the hottest component (SoC, Wi-Fi, NVMe) sets its speed, 0 % at 55 C, linear to 100 % at 90 C. A slot
 # install sets it up where the board has a fan header; by hand, or with other temperatures -
-#   --fan [...]           e.g. --fan --on 55 --full 80, --fan --check; see: install.sh --fan --help
+#   --fan [...]           e.g. --fan --on 50 --full 80, --fan --check; see: install.sh --fan --help
 set -euo pipefail
 
 SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

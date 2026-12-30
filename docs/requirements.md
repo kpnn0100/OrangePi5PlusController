@@ -64,7 +64,7 @@ IDs are stable: never renumber, mark removed ones `(withdrawn)`.
 
 | ID | Requirement |
 |---|---|
-| FAN-01 | The board has one fan for everything, so the **hottest** component - of every thermal zone and hwmon sensor (SoC, GPU, Wi-Fi, ...) and the NVMe drives - sets its speed: slow at 60 °C, evenly faster to full speed at 90 °C; it slows down gently and stops when all of them are at 55 °C or below. A standing fan gets a short full-speed kick to start. A system service (`arstro-fan`) drives the board's own fan header through the kernel's `pwmfan` hwmon, without the server running; no readable sensor, or the service stopping, means full speed. |
+| FAN-01 | The board has one fan for everything, so the **hottest** component - of every thermal zone and hwmon sensor (SoC, GPU, Wi-Fi, ...) and the NVMe drives - sets its speed: 0 % at 55 °C, in a straight line to 100 % at 90 °C. The speed glides to each new value in the smallest steps the hardware interface has (1/255), several times a second, never in jumps. A system service (`arstro-fan`) drives the board's own fan header through the kernel's `pwmfan` hwmon, without the server running; no readable sensor, or the service stopping, means full speed. |
 | FAN-02 | `install.sh` sets it up with a slot where Linux has a `pwmfan`; `./install.sh --fan` does it alone, `--on C` (40-80) and `--full C` (above `--on`, up to 95) change the start and the full-speed temperature at once and are remembered, `--check` shows the service and the temperatures, `--remove` leaves the kernel's own control (SoC temperature only). |
 
 ## WIFI – Wi-Fi

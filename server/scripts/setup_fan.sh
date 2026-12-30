@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # The board's fan (FAN-01, FAN-02): one fan cools everything, so the hottest component - SoC,
-# Wi-Fi, NVMe, ... - sets its speed: slow from 60 C, evenly faster to full speed at 90 C. A systemd service (arstro-fan) drives the board's
+# Wi-Fi, NVMe, ... - sets its speed: 0 % at 55 C, in a straight line to 100 % at 90 C. A systemd service (arstro-fan) drives the board's
 # own fan header through the kernel's pwm-fan.
 #
-#   ./install.sh --fan              set it up (slow from 60 C, full at 90 C, off again at 55 C)
-#   ./install.sh --fan --on 55      start at another temperature, at once; it is remembered
+#   ./install.sh --fan              set it up (0 % at 55 C, linear to 100 % at 90 C)
+#   ./install.sh --fan --on 50      start at another temperature, at once; it is remembered
 #   ./install.sh --fan --full 80    full speed at another temperature; remembered too
 #   ./install.sh --fan --check      show the service, the temperatures and the fan
 #   ./install.sh --fan --remove     take it out (the kernel's SoC-only control is left)
@@ -18,7 +18,7 @@ UNIT=/etc/systemd/system/arstro-fan.service
 die() { printf '\033[31merror: %s\033[0m\n' "$*" >&2; exit 1; }
 usage() { sed -n '2,/^set -euo/{/^set -euo/d;s/^# \{0,1\}//;p}' "$0"; exit "${1:-0}"; }
 
-ON=$(grep -oP '^ExecStart=.*--on \K[0-9]+' "$UNIT" 2>/dev/null || echo 60)
+ON=$(grep -oP '^ExecStart=.*--on \K[0-9]+' "$UNIT" 2>/dev/null || echo 55)
 FULL=$(grep -oP '^ExecStart=.*--full \K[0-9]+' "$UNIT" 2>/dev/null || echo 90)
 ACTION=install
 while [ $# -gt 0 ]; do
@@ -43,7 +43,7 @@ case "$ACTION" in
         exit ;;
     check)
         state=$(systemctl is-active arstro-fan 2>/dev/null || true)
-        echo "   service: ${state:-not installed}, slow from $ON C, full speed at $FULL C"
+        echo "   service: ${state:-not installed}, 0 % at $ON C, linear to 100 % at $FULL C"
         python3 "$SRC/arstro-fan" --once | sed 's/^/   /'
         [ "$state" = active ]; exit ;;
     remove)
@@ -74,4 +74,4 @@ sudo systemctl enable arstro-fan.service 2>/dev/null
 sudo systemctl restart arstro-fan.service
 sleep 1
 systemctl is-active -q arstro-fan || die "the fan service did not start: journalctl -u arstro-fan"
-echo "   the hottest component sets the fan: slow from $ON C, full speed at $FULL C, off again at $((ON - 5)) C"
+echo "   the hottest component sets the fan: 0 % at $ON C, linear to 100 % at $FULL C"

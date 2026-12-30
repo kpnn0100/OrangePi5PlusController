@@ -38,22 +38,31 @@ def the_hottest_component_sets_the_speed():
         put(root, "class/hwmon/hwmon4/name", "pwmfan")
         put(root, "class/hwmon/hwmon4/pwm1", 0)
         d = fan.fan_dir(root)
-        pwm = 0
-        # rising: slow at 60, half way at 75, full from 90; falling: 5 per round
-        for wifi, want in ((59, 0), (60, 50), (75, 152), (90, 255), (95, 255), (60, 250)):
-            put(root, "class/hwmon/hwmon3/temp1_input", wifi * 1000)
-            pwm = fan.wanted(fan.temperatures(root), pwm, 60, 90)
+        for wifi, want in ((40, 0), (55, 0), (56, 7), (62, 51), (72.5, 128), (90, 255), (99, 255)):
+            put(root, "class/hwmon/hwmon3/temp1_input", int(wifi * 1000))
+            pwm = fan.target(fan.temperatures(root), 55, 90)
             fan.set_fan(d, pwm)
-            check(pwm == want, "Wi-Fi at %d C: pwm %s, expected %s" % (wifi, pwm, want))
-            check(fan.read(d + "/pwm1") == str(want), "the fan header follows")
-        for _ in range(60):
-            pwm = fan.wanted({"wifi": 56}, pwm, 60, 90)
-        check(pwm == 50, "slowest speed between 55 and 60: %s" % pwm)
-        check(fan.wanted({"wifi": 55}, pwm, 60, 90) == 0, "off at 55")
-        check(fan.wanted({"wifi": 59}, 0, 60, 90) == 0, "stays off below 60")
+            check(abs(pwm - want) <= 1, "Wi-Fi at %s C: pwm %s, expected %s" % (wifi, pwm, want))
+            check(fan.read(d + "/pwm1") == str(pwm), "the fan header follows")
         put(root, "class/hwmon/hwmon4/pwm1", 100)       # the kernel's SoC steps moved it
         fan.set_fan(d, 152)
         check(fan.read(d + "/pwm1") == "152", "taken back from the kernel")
+
+
+@test("FAN-01")
+def the_speed_glides():
+    def path(pwm, want):
+        out = [pwm]
+        while out[-1] != want:
+            out.append(fan.glide(out[-1], want))
+            check(len(out) < 200, "never arrives: %s" % out[-5:])
+        return out
+    one_degree = path(100, 107)
+    check(one_degree == list(range(100, 108)), "a degree is single steps: %s" % one_degree)
+    check(path(107, 100) == one_degree[::-1], "the same way down")
+    up = path(0, 255)
+    check(max(b - a for a, b in zip(up, up[1:])) <= 25, "no jump: %s" % up)
+    check(len(up) * fan.TICK < 10, "0 to full speed within 10 s: %d ticks" % len(up))
 
 
 @test("FAN-01")
@@ -62,7 +71,7 @@ def broken_sensors():
         put(root, "class/thermal/thermal_zone0/type", "x")
         put(root, "class/thermal/thermal_zone0/temp", -32768000)
         check(fan.temperatures(root) == {}, "an absurd reading does not count")
-    check(fan.wanted({}, 0, 60, 90) == 255, "no sensor at all: full speed")
+    check(fan.target({}, 55, 90) == 255, "no sensor at all: full speed")
 
 
 @test("FAN-02")
@@ -71,7 +80,7 @@ def installer_fan_options():
         return subprocess.run(["bash", INSTALL, "--fan"] + list(a), capture_output=True, text=True,
                               stdin=subprocess.DEVNULL)
     r = sh("--help")
-    check(r.returncode == 0 and "--on 55" in r.stdout, r.stdout + r.stderr)
+    check(r.returncode == 0 and "--on 50" in r.stdout, r.stdout + r.stderr)
     for bad in ("20", "hot", "95"):
         r = sh("--on", bad)
         check(r.returncode != 0 and "--on takes" in r.stderr, "%s accepted: %s" % (bad, r.stderr))
