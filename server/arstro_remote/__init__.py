@@ -1,3 +1,3 @@
 """Arstro Remote - embedded Linux board controller server (modular, A/B slots)."""
 
-__version__ = "2.8.3"
+__version__ = "2.8.4"

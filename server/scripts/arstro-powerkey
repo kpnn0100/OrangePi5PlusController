@@ -1,0 +1,120 @@
+#!/usr/bin/env python3
+"""The machine's power button (PWR-01): a short press sleeps, holding it shuts down, no dialog.
+
+Takes the button for itself (EVIOCGRAB), so neither the desktop's "what do you want to do" window
+nor logind sees it; when this stops, they get it back. Only real power buttons are taken - input
+devices whose one key is KEY_POWER - not keyboards that have a power key too. The press that
+wakes the machine does nothing else. Run by arstro-powerkey.service as root.
+
+    arstro-powerkey [--hold 2] [--dry-run | --list]
+"""
+
+import argparse
+import fcntl
+import glob
+import os
+import select
+import struct
+import subprocess
+import sys
+import time
+
+EV_KEY, KEY_POWER = 1, 116
+EVIOCGRAB = 0x40044590
+EVENT = struct.Struct("llHHi")      # struct input_event
+AWAKE_QUIET = 3                     # seconds after waking in which the button does nothing
+
+
+class Button:
+    """Press and release times in, "sleep" / "off" out."""
+
+    def __init__(self, hold):
+        self.hold, self.pressed, self.quiet_until = hold, None, 0
+
+    def woke(self, now):
+        self.pressed, self.quiet_until = None, now + AWAKE_QUIET
+
+    def key(self, down, now):
+        if down:
+            self.pressed = now if now >= self.quiet_until else None
+        elif self.pressed is not None:
+            held, self.pressed = now - self.pressed, None
+            return "off" if held >= self.hold else "sleep"
+        return None
+
+    def tick(self, now):
+        """Still held: off as soon as the time is up, without waiting for the release."""
+        if self.pressed is not None and now - self.pressed >= self.hold:
+            self.pressed = None
+            return "off"
+        return None
+
+
+def power_buttons(sys_root="/sys"):
+    out = []
+    for e in sorted(glob.glob(sys_root + "/class/input/event*")):
+        try:
+            with open(e + "/device/capabilities/key") as f:
+                words = f.read().split()
+            with open(e + "/device/name") as f:
+                name = f.read().strip()
+        except OSError:
+            continue
+        keys = 0
+        for w in words:
+            keys = keys << 64 | int(w, 16)
+        if keys == 1 << KEY_POWER:
+            out.append(("/dev/input/" + os.path.basename(e), name))
+    return out
+
+
+def slept():
+    """Seconds this machine has spent asleep since boot."""
+    return time.clock_gettime(time.CLOCK_BOOTTIME) - time.clock_gettime(time.CLOCK_MONOTONIC)
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--hold", type=float, default=2, help="seconds to hold for a shutdown (default 2)")
+    p.add_argument("--dry-run", action="store_true", help="print instead of acting")
+    p.add_argument("--list", action="store_true", help="print the power buttons")
+    a = p.parse_args()
+    found = power_buttons()
+    if a.list:
+        print("\n".join("%s  %s" % b for b in found))
+        return 0 if found else 1
+    if not found:
+        print("no power button on this machine", file=sys.stderr)
+        return 1
+    fds = []
+    for path, name in found:
+        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
+        fcntl.ioctl(fd, EVIOCGRAB, 1)
+        fds.append(fd)
+        print("%s (%s): press = sleep, hold %g s = shut down" % (name, path, a.hold), flush=True)
+    button, before = Button(a.hold), slept()
+    while True:
+        ready = select.select(fds, [], [], 0.1 if button.pressed is not None else 1)[0]
+        now, asleep = time.monotonic(), slept()
+        if asleep - before > 0.2:
+            button.woke(now)
+            print("woke up", flush=True)
+        before = asleep
+        todo = None
+        for fd in ready:
+            data = os.read(fd, EVENT.size * 64)
+            for _, _, kind, code, value in EVENT.iter_unpack(data):
+                if kind == EV_KEY and code == KEY_POWER and value in (0, 1):
+                    todo = button.key(value == 1, now) or todo
+        todo = button.tick(now) or todo
+        if todo:
+            print({"sleep": "pressed: sleep", "off": "held: shut down"}[todo], flush=True)
+            if not a.dry_run:
+                subprocess.run(["systemctl", "suspend" if todo == "sleep" else "poweroff"], check=False)
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except KeyboardInterrupt:
+        pass

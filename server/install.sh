@@ -60,6 +60,9 @@
 # The board's fan (FAN-01/02): the hottest component (SoC, Wi-Fi, NVMe) sets its speed, 0 % at 55 C, linear to 100 % at 90 C. A slot
 # install sets it up where the board has a fan header; by hand, or with other temperatures -
 #   --fan [...]           e.g. --fan --on 50 --full 80, --fan --check; see: install.sh --fan --help
+#
+# The power button (PWR-01/02): press = sleep, hold = shut down, without the desktop's question -
+#   --power-button [...]  set it up instead of a slot; see: install.sh --power-button --help
 set -euo pipefail
 
 SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -80,6 +83,11 @@ done
 for a in "$@"; do
     if [ "$a" = --fan ]; then
         exec bash "$SRC/scripts/setup_fan.sh" --from-install-sh "$@"
+    fi
+done
+for a in "$@"; do
+    if [ "$a" = --power-button ]; then
+        exec bash "$SRC/scripts/setup_powerkey.sh" --from-install-sh "$@"
     fi
 done
 SLOT=a PORT="" PASSWORD="" MODULES="all" BT="" BOOT="" ACTIVATE=0
@@ -352,6 +360,7 @@ mkdir -p "$APP_DIR.new/bin/scripts"
 install -m 755 "$SRC/scripts/install_deps.sh" "$SRC/scripts/setup_io_perms.sh" "$SRC/scripts/setup_hotspot_dns.sh" \
     "$SRC/scripts/setup_hdmirx.sh" "$SRC/scripts/setup_gpu.sh" "$SRC/scripts/install_backup.sh" \
     "$SRC/scripts/setup_fan.sh" "$SRC/scripts/arstro-fan" \
+    "$SRC/scripts/setup_powerkey.sh" "$SRC/scripts/arstro-powerkey" \
     "$SRC/scripts/arstro-remote-launcher" "$APP_DIR.new/bin/scripts/"
 python3 - "$APP_DIR.new" <<'EOF'
 import compileall, sys

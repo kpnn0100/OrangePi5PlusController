@@ -118,6 +118,11 @@ alone or change it:
 ./install.sh --fan --check         # temperatures and the service
 ```
 
+### The power button
+
+`./install.sh --power-button` makes a short press sleep and a 2 second hold shut down, without the
+desktop's question; press again to wake. `--hold 3` changes the time, `--remove` undoes it.
+
 ## Using it
 
 **App** - open Arstro Remote, tap *Scan*, pick `Arstro-<hostname>` (new phones can pair during the
